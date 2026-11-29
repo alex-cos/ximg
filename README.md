@@ -1,6 +1,6 @@
 # ximg
 
-[![Go Version](https://img.shields.io/badge/Go-1.24%2B-blue)](https://go.dev/)
+[![Go Version](https://img.shields.io/badge/Go-1.26%2B-blue)](https://go.dev/)
 [![Test Status](https://github.com/alex-cos/ximg/actions/workflows/test.yml/badge.svg)](https://github.com/alex-cos/ximg/actions/workflows/test.yml)
 [![Codecov](https://codecov.io/gh/alex-cos/ximg/branch/main/graph/badge.svg)](https://codecov.io/gh/alex-cos/ximg)
 [![Lint Status](https://github.com/alex-cos/ximg/actions/workflows/lint.yml/badge.svg)](https://github.com/alex-cos/ximg/actions/workflows/lint.yml)
