@@ -6,12 +6,12 @@ import (
 )
 
 // Apply applies a function to every pixel (or every stride-th pixel) in parallel.
+// applyFunc is called once for each position (x, y) of the image where x and y
+// are multiples of stride. A stride lower than 1 is treated as 1.
+// The returned image measures (width/stride) × (height/stride).
 func (img *Ximg) Apply(stride int, applyFunc ApplyFunc, opts *Options) *Ximg {
 	w, h := img.Size()
-	s := stride
-	if s <= 0 {
-		s = 1
-	}
+	s := max(stride, 1)
 	ximg := NewRGBA(w/s, h/s)
 
 	nbWorkers := runtime.GOMAXPROCS(0)
@@ -19,25 +19,25 @@ func (img *Ximg) Apply(stride int, applyFunc ApplyFunc, opts *Options) *Ximg {
 		nbWorkers = opts.Workers
 	}
 
-	n := h / nbWorkers
-	if n <= 0 {
-		n = 1
+	// The workers share out the visited rows rather than the pixel rows, so that
+	// each of them starts on a multiple of the stride.
+	rows := h / s
+	if h%s != 0 {
+		rows++
 	}
+	nbWorkers = min(nbWorkers, rows)
+
 	wg := sync.WaitGroup{}
-	wg.Add(nbWorkers)
 	for i := range nbWorkers {
-		go func(i int) {
-			defer wg.Done()
-			end := (i + 1) * n
-			if i+1 == nbWorkers {
-				end = h
-			}
-			for y := i * n; y < end; y += s {
+		first := i * rows / nbWorkers
+		last := (i + 1) * rows / nbWorkers
+		wg.Go(func() {
+			for row := first; row < last; row++ {
 				for x := 0; x < w; x += s {
-					applyFunc(img, ximg, x, y)
+					applyFunc(img, ximg, x, row*s)
 				}
 			}
-		}(i)
+		})
 	}
 	wg.Wait()
 

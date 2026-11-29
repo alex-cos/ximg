@@ -1,6 +1,7 @@
 package ximg
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"image/gif"
@@ -26,21 +27,31 @@ func Load(filename string) (*Ximg, error) {
 }
 
 // Save encodes the image to a file. Supported formats: .jpg/.jpeg, .png, .gif.
+// The file is written once the image is encoded: an existing file is left
+// untouched if the image is empty, the format unsupported or the encoding fails.
 func (img *Ximg) Save(filename string, quality int) error {
-	file, err := os.Create(filename)
-	if err != nil {
-		return err
+	if img.Bounds().Empty() {
+		return ErrImageIsEmpty
 	}
-	defer file.Close()
 
+	var (
+		buf bytes.Buffer
+		err error
+	)
 	switch strings.ToLower(filepath.Ext(filename)) {
 	case ".jpg", ".jpeg":
-		return jpeg.Encode(file, img, &jpeg.Options{Quality: quality})
+		err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: quality})
 	case ".png":
-		return png.Encode(file, img)
+		err = png.Encode(&buf, img)
 	case ".gif":
-		return gif.Encode(file, img, nil)
+		err = gif.Encode(&buf, img, nil)
 	default:
 		return fmt.Errorf("unsupported format: %s", filepath.Ext(filename))
 	}
+	if err != nil {
+		return err
+	}
+
+	// os.WriteFile also reports the error returned when closing the file.
+	return os.WriteFile(filename, buf.Bytes(), 0o666)
 }

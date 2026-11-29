@@ -7,7 +7,11 @@ import (
 
 // FromFloat creates a grayscale image from a flat []F in [0, 1].
 // Values are clamped to [0, 1] before conversion.
+// It returns an empty image if a dimension is negative or if data is too short.
 func FromFloat[F Float](data []F, width, height int) *Ximg {
+	if !fitsFlat(len(data), width, height) {
+		return NewRGBA(0, 0)
+	}
 	ximg := NewRGBA(width, height)
 	for x := range width {
 		for y := range height {
@@ -20,8 +24,9 @@ func FromFloat[F Float](data []F, width, height int) *Ximg {
 }
 
 // FromFloat2D creates a grayscale image from a 2D [][]F in [0, 1] (width × height).
+// It returns an empty image if a column is shorter than the first one.
 func FromFloat2D[F Float](data [][]F) *Ximg {
-	if len(data) == 0 {
+	if len(data) == 0 || hasShortColumn(data) {
 		return NewRGBA(0, 0)
 	}
 	width := len(data)
@@ -39,7 +44,11 @@ func FromFloat2D[F Float](data [][]F) *Ximg {
 
 // FromComplex creates a grayscale image from a flat []complex64 using magnitude.
 // Input should be normalized to [0, 1] first.
+// It returns an empty image if a dimension is negative or if data is too short.
 func FromComplex(data []complex64, width, height int) *Ximg {
+	if !fitsFlat(len(data), width, height) {
+		return NewRGBA(0, 0)
+	}
 	ximg := NewRGBA(width, height)
 	for x := range width {
 		for y := range height {
@@ -55,8 +64,9 @@ func FromComplex(data []complex64, width, height int) *Ximg {
 }
 
 // FromComplex2D creates a grayscale image from a 2D [][]complex64 using magnitude.
+// It returns an empty image if a column is shorter than the first one.
 func FromComplex2D(data [][]complex64) *Ximg {
-	if len(data) == 0 {
+	if len(data) == 0 || hasShortColumn(data) {
 		return NewRGBA(0, 0)
 	}
 	width := len(data)
@@ -76,7 +86,11 @@ func FromComplex2D(data [][]complex64) *Ximg {
 }
 
 // FromComplex128 creates a grayscale image from a flat []complex128 using magnitude.
+// It returns an empty image if a dimension is negative or if data is too short.
 func FromComplex128(data []complex128, width, height int) *Ximg {
+	if !fitsFlat(len(data), width, height) {
+		return NewRGBA(0, 0)
+	}
 	ximg := NewRGBA(width, height)
 	for x := range width {
 		for y := range height {
@@ -92,8 +106,9 @@ func FromComplex128(data []complex128, width, height int) *Ximg {
 }
 
 // FromComplex128_2D creates a grayscale image from a 2D [][]complex128 using magnitude.
+// It returns an empty image if a column is shorter than the first one.
 func FromComplex128_2D(data [][]complex128) *Ximg {
-	if len(data) == 0 {
+	if len(data) == 0 || hasShortColumn(data) {
 		return NewRGBA(0, 0)
 	}
 	width := len(data)

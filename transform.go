@@ -9,7 +9,13 @@ import (
 )
 
 // Resize resizes the image. Set width or height to 0 to preserve aspect ratio.
+// It returns an empty image if a dimension is negative, or if the aspect ratio
+// is needed while the image is empty.
 func (img *Ximg) Resize(width, height int) *Ximg {
+	keepRatio := width == 0 || height == 0
+	if width < 0 || height < 0 || (keepRatio && img.Bounds().Empty()) {
+		return NewRGBA(0, 0)
+	}
 	w, h := img.Size()
 	if width == 0 {
 		width = w * height / h
@@ -31,8 +37,12 @@ func (img *Ximg) Resize(width, height int) *Ximg {
 }
 
 // Split extracts square sub-images of the given width with the given stride.
+// It returns no image if width or shift is not positive.
 func (img *Ximg) Split(width, shift int) []*Ximg {
 	images := []*Ximg{}
+	if width <= 0 || shift <= 0 {
+		return images
+	}
 	w, h := img.Size()
 	if ((w == width) && (h == shift)) || ((w == shift) && (h == width)) {
 		images = append(images, img)
@@ -44,9 +54,10 @@ func (img *Ximg) Split(width, shift int) []*Ximg {
 				Min: image.Point{X: x, Y: y},
 				Max: image.Point{X: x + width, Y: y + width},
 			}
-			ximg, _ := New(img.SubImage(r)) //nolint: errcheck
-			ximg.isGray = img.isGray
-			images = append(images, ximg)
+			images = append(images, &Ximg{
+				RGBA:   *copyToRGBA(img.SubImage(r)),
+				isGray: img.isGray,
+			})
 		}
 	}
 
@@ -162,7 +173,9 @@ func (img *Ximg) FlipV() *Ximg {
 }
 
 // MaxPool applies max pooling with the given increment.
+// An increment lower than 1 is treated as 1.
 func (img *Ximg) MaxPool(incr int) *Ximg {
+	incr = max(incr, 1)
 	w, h := img.Size()
 	f := func(src *Ximg, dst *Ximg, x int, y int) {
 		fr := float64(0.0)
@@ -393,7 +406,13 @@ func (img *Ximg) RemoveAlpha() *Ximg {
 }
 
 // ConcatV concatenates images vertically, resizing them to the given width.
+// Nil and empty images are skipped. It returns an empty image if no image is left
+// or if width is negative.
 func ConcatV(width int, images ...*Ximg) *Ximg {
+	images = nonEmpty(images)
+	if len(images) == 0 || width < 0 {
+		return NewRGBA(0, 0)
+	}
 	if len(images) == 1 {
 		return images[0]
 	}
@@ -427,7 +446,13 @@ func ConcatV(width int, images ...*Ximg) *Ximg {
 }
 
 // ConcatH concatenates images horizontally, resizing them to the given height.
+// Nil and empty images are skipped. It returns an empty image if no image is left
+// or if height is negative.
 func ConcatH(height int, images ...*Ximg) *Ximg {
+	images = nonEmpty(images)
+	if len(images) == 0 || height < 0 {
+		return NewRGBA(0, 0)
+	}
 	if len(images) == 1 {
 		return images[0]
 	}

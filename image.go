@@ -7,6 +7,8 @@ import (
 )
 
 // New wraps an image.Image into an Ximg, converting to RGBA if needed.
+// The result always has its origin at (0, 0). It shares its pixels with the
+// input only if the input is an *image.RGBA with that origin and without row padding.
 func New(image image.Image) (*Ximg, error) {
 	if image == nil {
 		return nil, ErrInputImageIsNil
@@ -25,6 +27,9 @@ func NewRGBA(width, height int) *Ximg {
 
 // NewFromRGB combines three single-channel images into a color image.
 func NewFromRGB(red, green, blue *Ximg) (*Ximg, error) {
+	if red == nil || green == nil || blue == nil {
+		return nil, ErrInputImageIsNil
+	}
 	width, height := red.Size()
 	ximg := NewRGBA(width, height)
 
@@ -49,13 +54,12 @@ func NewFromRGB(red, green, blue *Ximg) (*Ximg, error) {
 // Exported functions
 // ----------------------------------------------------------------------------
 
+// Clone returns a deep copy of the image.
 func (img *Ximg) Clone() *Ximg {
-	width, height := img.Size()
-	dst := NewRGBA(width, height)
-	copy(dst.Pix, img.Pix)
-	dst.isGray = img.isGray
-
-	return dst
+	return &Ximg{
+		RGBA:   *copyToRGBA(&img.RGBA),
+		isGray: img.isGray,
+	}
 }
 
 // Size returns the width and height of the image.
@@ -131,10 +135,18 @@ func (img *Ximg) ToComplex128_2D() [][]complex128 {
 // Unexported functions
 // ----------------------------------------------------------------------------
 
+// imageToRGBA returns src itself when it can be used as is, a copy otherwise.
+// The library reads pixels from (0, 0), so a sub-image has to be copied.
 func imageToRGBA(src image.Image) *image.RGBA {
-	if dst, ok := src.(*image.RGBA); ok {
+	if dst, ok := src.(*image.RGBA); ok &&
+		dst.Rect.Min == (image.Point{}) && dst.Stride == 4*dst.Rect.Dx() {
 		return dst
 	}
+	return copyToRGBA(src)
+}
+
+// copyToRGBA copies src into a new RGBA image with its origin at (0, 0).
+func copyToRGBA(src image.Image) *image.RGBA {
 	b := src.Bounds()
 	dst := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
 	draw.Draw(dst, dst.Bounds(), src, b.Min, draw.Src)

@@ -110,7 +110,11 @@ var (
 )
 
 // ApplyFilter applies a convolution filter to the image.
+// The kernel must be square and not empty, otherwise the result is an empty image.
 func (img *Ximg) ApplyFilter(filter [][]float64) *Ximg {
+	if !isSquare(filter) {
+		return NewRGBA(0, 0)
+	}
 	w, h := img.Size()
 	filterSize := len(filter)
 

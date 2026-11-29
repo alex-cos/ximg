@@ -15,6 +15,43 @@ func clampU8(v int) uint8 {
 	return uint8(v)
 }
 
+// nonEmpty returns the images that hold at least one pixel.
+func nonEmpty(images []*Ximg) []*Ximg {
+	kept := make([]*Ximg, 0, len(images))
+	for _, img := range images {
+		if img != nil && !img.Bounds().Empty() {
+			kept = append(kept, img)
+		}
+	}
+	return kept
+}
+
+// isSquare reports whether kernel is a non empty square matrix.
+func isSquare(kernel [][]float64) bool {
+	for _, row := range kernel {
+		if len(row) != len(kernel) {
+			return false
+		}
+	}
+	return len(kernel) > 0
+}
+
+// fitsFlat reports whether a flat slice of length n holds a width × height image.
+func fitsFlat(n, width, height int) bool {
+	// Dividing rather than multiplying avoids an overflow of width*height.
+	return width >= 0 && height >= 0 && (width == 0 || height <= n/width)
+}
+
+// hasShortColumn reports whether a column of data is shorter than the first one.
+func hasShortColumn[T any](data [][]T) bool {
+	for _, column := range data {
+		if len(column) < len(data[0]) {
+			return true
+		}
+	}
+	return false
+}
+
 func rgb2hsl(r, g, b uint8) (float64, float64, float64) {
 	var s, h float64
 
