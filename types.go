@@ -5,6 +5,7 @@ import "image"
 // Ximg wraps an image.RGBA with additional metadata.
 type Ximg struct {
 	image.RGBA
+
 	isGray bool
 }
 

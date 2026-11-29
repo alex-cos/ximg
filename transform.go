@@ -44,7 +44,7 @@ func (img *Ximg) Split(width, shift int) []*Ximg {
 				Min: image.Point{X: x, Y: y},
 				Max: image.Point{X: x + width, Y: y + width},
 			}
-			ximg, _ := New(img.SubImage(r))
+			ximg, _ := New(img.SubImage(r)) //nolint: errcheck
 			ximg.isGray = img.isGray
 			images = append(images, ximg)
 		}

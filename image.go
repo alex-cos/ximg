@@ -19,7 +19,7 @@ func New(image image.Image) (*Ximg, error) {
 
 // NewRGBA creates a new blank RGBA image with the given dimensions.
 func NewRGBA(width, height int) *Ximg {
-	ximg, _ := New(image.NewRGBA(image.Rect(0, 0, width, height)))
+	ximg, _ := New(image.NewRGBA(image.Rect(0, 0, width, height))) //nolint: errcheck
 	return ximg
 }
 
