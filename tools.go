@@ -15,6 +15,40 @@ func clampU8(v int) uint8 {
 	return uint8(v)
 }
 
+// unitToU8 converts a value of [0, 1] to [0, 255], clamping the values outside of
+// this range. NaN gives 0.
+func unitToU8[F Float](v F) uint8 {
+	switch {
+	case math.IsNaN(float64(v)) || v <= 0:
+		return 0
+	case v >= 1:
+		return 255
+	default:
+		return uint8(F(255)*v + F(0.5))
+	}
+}
+
+// snapToInteger rounds v if it differs from an integer by a floating point error only.
+func snapToInteger(v float64) float64 {
+	if rounded := math.Round(v); math.Abs(v-rounded) < 1e-12 {
+		return rounded
+	}
+	return v
+}
+
+// scaleByAlpha scales v by alpha/255, which premultiplies a color component.
+func scaleByAlpha(v, alpha uint8) uint8 {
+	return clampU8((int(v)*int(alpha) + 127) / 255)
+}
+
+// scaleToPeak maps [0, peak] to [0, 255]. It returns 0 if peak is not positive.
+func scaleToPeak(v, peak float64) uint8 {
+	if peak <= 0 {
+		return 0
+	}
+	return uint8(v*255/peak + 0.5)
+}
+
 // nonEmpty returns the images that hold at least one pixel.
 func nonEmpty(images []*Ximg) []*Ximg {
 	kept := make([]*Ximg, 0, len(images))
@@ -176,7 +210,9 @@ func rescaleU8(v, srcMin, srcMax, dstMin, dstMax uint8) uint8 {
 	if rng == 0 {
 		rng = 1
 	}
-	return uint8(float64(v-srcMin)*float64(dstMax-dstMin)/float64(rng) + float64(dstMin))
+	// The span is computed in float64 since dstMax may be lower than dstMin.
+	span := float64(dstMax) - float64(dstMin)
+	return uint8(float64(v-srcMin)*span/float64(rng) + float64(dstMin))
 }
 
 func complexFromPolar(angle float64) complex64 {

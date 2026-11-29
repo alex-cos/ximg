@@ -15,7 +15,7 @@ func FromFloat[F Float](data []F, width, height int) *Ximg {
 	ximg := NewRGBA(width, height)
 	for x := range width {
 		for y := range height {
-			v := uint8(F(255)*data[x+width*y] + F(0.5))
+			v := unitToU8(data[x+width*y])
 			ximg.Set(x, y, color.RGBA{v, v, v, 255})
 		}
 	}
@@ -24,6 +24,7 @@ func FromFloat[F Float](data []F, width, height int) *Ximg {
 }
 
 // FromFloat2D creates a grayscale image from a 2D [][]F in [0, 1] (width × height).
+// Values are clamped to [0, 1] before conversion.
 // It returns an empty image if a column is shorter than the first one.
 func FromFloat2D[F Float](data [][]F) *Ximg {
 	if len(data) == 0 || hasShortColumn(data) {
@@ -34,7 +35,7 @@ func FromFloat2D[F Float](data [][]F) *Ximg {
 	ximg := NewRGBA(width, height)
 	for x := range width {
 		for y := range height {
-			v := uint8(F(255)*data[x][y] + F(0.5))
+			v := unitToU8(data[x][y])
 			ximg.Set(x, y, color.RGBA{v, v, v, 255})
 		}
 	}

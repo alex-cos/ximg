@@ -117,7 +117,8 @@ func (img *Ximg) Grey() *Ximg {
 func (img *Ximg) Gray() *Ximg {
 	f := func(src *Ximg, dst *Ximg, x int, y int) {
 		r, g, b, a := src.RGBAAt(x, y)
-		grey := uint8(0.2989*float64(r) + 0.5870*float64(g) + 0.1140*float64(b))
+		// Weights in thousandths, which sum to 1000, rounded to the nearest level.
+		grey := clampU8((299*int(r) + 587*int(g) + 114*int(b) + 500) / 1000)
 		dst.Set(x, y, color.RGBA{grey, grey, grey, a})
 	}
 	ximg := img.Apply(1, f, nil)
@@ -130,10 +131,11 @@ func (img *Ximg) Gray() *Ximg {
 func (img *Ximg) Invert() *Ximg {
 	f := func(src *Ximg, dst *Ximg, x int, y int) {
 		r, g, b, a := src.RGBAAt(x, y)
+		// Colors are premultiplied by alpha, so white is (a, a, a).
 		color := color.RGBA{
-			255 - r,
-			255 - g,
-			255 - b,
+			a - min(r, a),
+			a - min(g, a),
+			a - min(b, a),
 			a,
 		}
 		dst.Set(x, y, color)
@@ -202,6 +204,7 @@ func (img *Ximg) MaxPool(incr int) *Ximg {
 }
 
 // Normalize stretches the histogram to [minimum, maximum].
+// A minimum greater than the maximum also inverts the levels.
 func (img *Ximg) Normalize(minimum, maximum uint8) *Ximg {
 	w, h := img.Size()
 	ximg := NewRGBA(w, h)
@@ -286,13 +289,17 @@ func (img *Ximg) Contrast(a float64) *Ximg {
 }
 
 // Brightness adds a delta to each color channel.
+// On a semi-transparent pixel, the delta is scaled by its alpha.
 func (img *Ximg) Brightness(delta int) *Ximg {
+	delta = min(max(delta, -255), 255)
 	f := func(src *Ximg, dst *Ximg, x int, y int) {
 		r, g, b, a := src.RGBAAt(x, y)
+		// Colors are premultiplied by alpha, which also bounds them.
+		shift := int(math.Round(float64(delta) * float64(a) / 255))
 		dst.Set(x, y, color.RGBA{
-			clampU8(int(r) + delta),
-			clampU8(int(g) + delta),
-			clampU8(int(b) + delta),
+			min(clampU8(int(r)+shift), a),
+			min(clampU8(int(g)+shift), a),
+			min(clampU8(int(b)+shift), a),
 			a,
 		})
 	}
@@ -320,14 +327,18 @@ func (img *Ximg) Hue(shift float64) *Ximg {
 }
 
 // Rotate rotates the image by angle in degrees (counterclockwise) with transparent background.
+// Multiples of 90 degrees are exact. A non finite angle gives an empty image.
 func (img *Ximg) Rotate(angle float64) *Ximg {
+	if math.IsNaN(angle) || math.IsInf(angle, 0) {
+		return NewRGBA(0, 0)
+	}
 	w, h := img.Size()
 	cx := float64(w-1) / 2
 	cy := float64(h-1) / 2
 
-	rad := angle * math.Pi / 180
-	cos := math.Cos(rad)
-	sin := math.Sin(rad)
+	sin, cos := math.Sincos(math.Mod(angle, 360) * math.Pi / 180)
+	// Without rounding, cos(90°) is not quite 0 and the result gains transparent pixels.
+	sin, cos = snapToInteger(sin), snapToInteger(cos)
 
 	nw := int(math.Ceil(math.Abs(cos)*float64(w) + math.Abs(sin)*float64(h)))
 	nh := int(math.Ceil(math.Abs(sin)*float64(w) + math.Abs(cos)*float64(h)))
@@ -340,8 +351,9 @@ func (img *Ximg) Rotate(angle float64) *Ximg {
 		for x := range nw {
 			dx := float64(x) - ncx
 			dy := float64(y) - ncy
-			sx := cos*dx + sin*dy + cx
-			sy := -sin*dx + cos*dy + cy
+			// Inverse rotation, the y axis pointing down.
+			sx := cos*dx - sin*dy + cx
+			sy := sin*dx + cos*dy + cy
 
 			if sx >= 0 && sx < float64(w) && sy >= 0 && sy < float64(h) {
 				r, g, b, a := bilinearSample(img, sx, sy)
@@ -370,7 +382,8 @@ func (img *Ximg) ColorToAlpha(col color.RGBA, tolerance float32) *Ximg {
 		db := max(b, col.B) - min(b, col.B)
 		maxDist := float32(max(dr, max(dg, db))) / 255
 		if maxDist <= tolerance {
-			a = 0
+			// Colors are premultiplied by alpha: a transparent pixel is all zeros.
+			r, g, b, a = 0, 0, 0, 0
 		}
 		dst.Set(x, y, color.RGBA{r, g, b, a})
 	}
@@ -383,10 +396,12 @@ func (img *Ximg) ColorToAlpha(col color.RGBA, tolerance float32) *Ximg {
 func (img *Ximg) AlphaToColor(bg color.RGBA) *Ximg {
 	f := func(src *Ximg, dst *Ximg, x int, y int) {
 		r, g, b, a := src.RGBAAt(x, y)
-		af := float64(a) / 255
-		nr := uint8(float64(bg.R)*(1-af) + float64(r)*af)
-		ng := uint8(float64(bg.G)*(1-af) + float64(g)*af)
-		nb := uint8(float64(bg.B)*(1-af) + float64(b)*af)
+		// The colors of the image are already premultiplied by alpha:
+		// only the background has to be weighted.
+		transparency := 255 - a
+		nr := clampU8(int(r) + int(scaleByAlpha(bg.R, transparency)))
+		ng := clampU8(int(g) + int(scaleByAlpha(bg.G, transparency)))
+		nb := clampU8(int(b) + int(scaleByAlpha(bg.B, transparency)))
 		dst.Set(x, y, color.RGBA{nr, ng, nb, 255})
 	}
 	ximg := img.Apply(1, f, nil)
@@ -446,8 +461,8 @@ func ConcatV(width int, images ...*Ximg) *Ximg {
 }
 
 // ConcatH concatenates images horizontally, resizing them to the given height.
-// Nil and empty images are skipped. It returns an empty image if no image is left
-// or if height is negative.
+// A height of 0 uses the height of the first image. Nil and empty images are
+// skipped. It returns an empty image if no image is left or if height is negative.
 func ConcatH(height int, images ...*Ximg) *Ximg {
 	images = nonEmpty(images)
 	if len(images) == 0 || height < 0 {
@@ -457,7 +472,7 @@ func ConcatH(height int, images ...*Ximg) *Ximg {
 		return images[0]
 	}
 	if height == 0 {
-		height, _ = images[0].Size()
+		_, height = images[0].Size()
 	}
 	width := 0
 	for _, img := range images {

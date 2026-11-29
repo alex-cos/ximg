@@ -30,6 +30,24 @@ func positionImage(width, height int) *ximg.Ximg {
 	return img
 }
 
+// grayImage builds an opaque grayscale image from a value per position.
+func grayImage(width, height int, value func(x, y int) uint8) *ximg.Ximg {
+	img := ximg.NewRGBA(width, height)
+	for y := range height {
+		for x := range width {
+			v := value(x, y)
+			img.Set(x, y, color.RGBA{v, v, v, 255})
+		}
+	}
+	return img
+}
+
+// grayAt returns the red channel, which equals the others on a grayscale image.
+func grayAt(img *ximg.Ximg, x, y int) uint8 {
+	r, _, _ := img.RGBAt(x, y)
+	return r
+}
+
 // assertSameRegion checks that got holds the pixels of src starting at origin.
 func assertSameRegion(t *testing.T, src *ximg.Ximg, origin image.Point, got *ximg.Ximg) {
 	t.Helper()

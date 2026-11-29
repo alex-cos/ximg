@@ -3,6 +3,7 @@ package ximg_test
 import (
 	"image"
 	"image/color"
+	"math"
 	"testing"
 
 	"github.com/alex-cos/ximg"
@@ -10,7 +11,7 @@ import (
 )
 
 func pixelGray(r, g, b uint8) uint8 {
-	return uint8(0.2989*float64(r) + 0.5870*float64(g) + 0.1140*float64(b))
+	return uint8(math.Round(0.299*float64(r) + 0.587*float64(g) + 0.114*float64(b)))
 }
 
 func testImage() *ximg.Ximg {

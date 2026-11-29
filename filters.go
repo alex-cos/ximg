@@ -1,9 +1,9 @@
 package ximg
 
 import (
+	"image"
 	"image/color"
 	"math"
-	"sync"
 )
 
 var (
@@ -79,38 +79,39 @@ var (
 		{-1, 2, -1},
 		{2, -1, -1},
 	}
-	// SobelHFilter is a 3×3 horizontal Sobel kernel.
+	// SobelHFilter is a 3×3 Sobel kernel responding to horizontal edges.
 	SobelHFilter = [][]float64{
-		{-1, 0, 1},
-		{-2, 0, 2},
-		{-1, 0, 1},
-	}
-	// SobelVFilter is a 3×3 vertical Sobel kernel.
-	SobelVFilter = [][]float64{
 		{-1, -2, -1},
 		{0, 0, 0},
 		{1, 2, 1},
 	}
-	// Sobel5HFilter is a 5×5 horizontal Sobel kernel.
-	Sobel5HFilter = [][]float64{
-		{1, 2, 0, -2, -1},
-		{4, 8, 0, -8, -4},
-		{6, 12, 0, -12, -6},
-		{4, 8, 0, -8, -4},
-		{1, 2, 0, -2, -1},
+	// SobelVFilter is a 3×3 Sobel kernel responding to vertical edges.
+	SobelVFilter = [][]float64{
+		{-1, 0, 1},
+		{-2, 0, 2},
+		{-1, 0, 1},
 	}
-	// Sobel5VFilter is a 5×5 vertical Sobel kernel.
-	Sobel5VFilter = [][]float64{
+	// Sobel5HFilter is a 5×5 Sobel kernel responding to horizontal edges.
+	Sobel5HFilter = [][]float64{
 		{1, 4, 6, 4, 1},
 		{2, 8, 12, 8, 2},
 		{0, 0, 0, 0, 0},
 		{-2, -8, -12, -8, -2},
 		{-1, -4, -6, -4, -1},
 	}
+	// Sobel5VFilter is a 5×5 Sobel kernel responding to vertical edges.
+	Sobel5VFilter = [][]float64{
+		{1, 2, 0, -2, -1},
+		{4, 8, 0, -8, -4},
+		{6, 12, 0, -12, -6},
+		{4, 8, 0, -8, -4},
+		{1, 2, 0, -2, -1},
+	}
 )
 
 // ApplyFilter applies a convolution filter to the image.
-// The kernel must be square and not empty, otherwise the result is an empty image.
+// The kernel is indexed as filter[row][column], so it applies as it is written.
+// It must be square and not empty, otherwise the result is an empty image.
 func (img *Ximg) ApplyFilter(filter [][]float64) *Ximg {
 	if !isSquare(filter) {
 		return NewRGBA(0, 0)
@@ -125,8 +126,8 @@ func (img *Ximg) ApplyFilter(filter [][]float64) *Ximg {
 		a := src.AlphaAt(x, y)
 		for i := range filterSize {
 			for j := range filterSize {
-				k := x - (filterSize / 2) + i
-				l := y - (filterSize / 2) + j
+				k := x - (filterSize / 2) + j
+				l := y - (filterSize / 2) + i
 				if k >= 0 && k < w && l >= 0 && l < h {
 					r, g, b := src.RGBAt(k, l)
 					fr += filter[i][j] * float64(r)
@@ -223,106 +224,142 @@ func (img *Ximg) Sobel5V() *Ximg {
 	return img.ApplyFilter(Sobel5VFilter)
 }
 
-func (img *Ximg) applySobel(hFunc, vFunc func() *Ximg) *Ximg {
-	var sHori, sVert *Ximg
-	wg := sync.WaitGroup{}
+// Sobel applies 3×3 horizontal and vertical Sobel filters and combines them by magnitude.
+// Each channel of the opaque result is scaled so that its strongest edge reaches 255.
+func (img *Ximg) Sobel() *Ximg {
+	return img.applySobel(SobelHFilter, SobelVFilter)
+}
 
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		sHori = hFunc()
-	}()
-	go func() {
-		defer wg.Done()
-		sVert = vFunc()
-	}()
-	wg.Wait()
-	f := func(src *Ximg, dst *Ximg, x int, y int) {
-		r1, g1, b1 := sHori.RGBAt(x, y)
-		r2, g2, b2 := sVert.RGBAt(x, y)
-		color := color.RGBA{
-			uint8(math.Sqrt(math.Pow(float64(r1), 2) + math.Pow(float64(r2), 2))),
-			uint8(math.Sqrt(math.Pow(float64(g1), 2) + math.Pow(float64(g2), 2))),
-			uint8(math.Sqrt(math.Pow(float64(b1), 2) + math.Pow(float64(b2), 2))),
-			255,
+// Sobel5 applies 5×5 horizontal and vertical Sobel filters and combines them by magnitude.
+// Each channel of the opaque result is scaled so that its strongest edge reaches 255.
+func (img *Ximg) Sobel5() *Ximg {
+	return img.applySobel(Sobel5HFilter, Sobel5VFilter)
+}
+
+// Sobel2 applies 3×3 Sobel with non-maximum suppression (Canny-like thinning):
+// it keeps the gradient magnitudes that are a local maximum along the gradient.
+// The result is grayscale, keeps the alpha channel and has a black one pixel border.
+func (img *Ximg) Sobel2() *Ximg {
+	w, h := img.Size()
+	magnitudes := make([]float64, w*h)
+	steps := make([]image.Point, w*h)
+
+	gray := img.Gray()
+	ximg := gray.Apply(1, func(src, _ *Ximg, x, y int) {
+		gy := src.kernelResponse(SobelHFilter, x, y)[0]
+		gx := src.kernelResponse(SobelVFilter, x, y)[0]
+		magnitudes[x+w*y] = math.Hypot(gx, gy)
+		steps[x+w*y] = gradientStep(gx, gy)
+	}, nil)
+
+	thinned, peak := suppressNonMaxima(magnitudes, steps, w, h)
+	for y := range h {
+		for x := range w {
+			alpha := gray.AlphaAt(x, y)
+			v := scaleByAlpha(scaleToPeak(thinned[x+w*y], peak), alpha)
+			ximg.Set(x, y, color.RGBA{v, v, v, alpha})
 		}
-		dst.Set(x, y, color)
 	}
-	ximg := img.Apply(1, f, nil)
-	ximg = ximg.Normalize(0, 255)
+	ximg.isGray = true
+
+	return ximg
+}
+
+// ----------------------------------------------------------------------------
+// Unexported functions
+// ----------------------------------------------------------------------------
+
+// applySobel combines two derivative kernels by magnitude, channel by channel.
+func (img *Ximg) applySobel(hKernel, vKernel [][]float64) *Ximg {
+	w, h := img.Size()
+	magnitudes := make([][3]float64, w*h)
+
+	ximg := img.Apply(1, func(src, _ *Ximg, x, y int) {
+		gy := src.kernelResponse(hKernel, x, y)
+		gx := src.kernelResponse(vKernel, x, y)
+		for c := range gx {
+			magnitudes[x+w*y][c] = math.Hypot(gx[c], gy[c])
+		}
+	}, nil)
+
+	var peaks [3]float64
+	for _, magnitude := range magnitudes {
+		for c := range peaks {
+			peaks[c] = max(peaks[c], magnitude[c])
+		}
+	}
+	for y := range h {
+		for x := range w {
+			magnitude := magnitudes[x+w*y]
+			ximg.Set(x, y, color.RGBA{
+				scaleToPeak(magnitude[0], peaks[0]),
+				scaleToPeak(magnitude[1], peaks[1]),
+				scaleToPeak(magnitude[2], peaks[2]),
+				255,
+			})
+		}
+	}
 	ximg.isGray = img.isGray
 
 	return ximg
 }
 
-// Sobel applies 3×3 horizontal and vertical Sobel filters and combines them by magnitude.
-func (img *Ximg) Sobel() *Ximg {
-	return img.applySobel(img.SobelH, img.SobelV)
-}
-
-// Sobel5 applies 5×5 horizontal and vertical Sobel filters and combines them by magnitude.
-func (img *Ximg) Sobel5() *Ximg {
-	return img.applySobel(img.Sobel5H, img.Sobel5V)
-}
-
-// Sobel2 applies 3×3 Sobel with non-maximum suppression (Canny-like thinning).
-func (img *Ximg) Sobel2() *Ximg {
-	var (
-		sHori, sVert *Ximg
-	)
+// kernelResponse returns the response of the kernel at (x, y) for the red, green
+// and blue channels. Unlike ApplyFilter it keeps negative values, and it repeats
+// the border pixels outwards so that the border of the image is not seen as an edge.
+func (img *Ximg) kernelResponse(kernel [][]float64, x, y int) [3]float64 {
 	w, h := img.Size()
-	ximg := img.Gray()
-	wg := sync.WaitGroup{}
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		sHori = img.SobelH()
-	}()
-	go func() {
-		defer wg.Done()
-		sVert = img.SobelV()
-	}()
-	wg.Wait()
-	f := func(src *Ximg, dst *Ximg, x int, y int) {
-		alpha := src.AlphaAt(x, y)
-		if x < 1 || x > (w-1) || y < 1 || y > (h-1) {
-			dst.Set(x, y, color.RGBA{0, 0, 0, alpha})
-			return
-		}
-		q := uint8(255)
-		r := uint8(255)
-		hg, _, _ := sHori.RGBAt(x, y)
-		vg, _, _ := sVert.RGBAt(x, y)
+	half := len(kernel) / 2
 
-		a := math.Atan2(float64(vg), float64(hg)) * 180.0 / math.Pi
-		if a < 0 {
-			a += 180.0
-		}
-
-		switch {
-		case (a >= 0 && a < 22.5) || (a >= 157.5 && a <= 180):
-			q, _, _ = src.RGBAt(x, y+1)
-			r, _, _ = src.RGBAt(x, y-1)
-		case a >= 22.5 && a < 67.5:
-			q, _, _ = src.RGBAt(x+1, y-1)
-			r, _, _ = src.RGBAt(x-1, y+1)
-		case a >= 67.5 && a < 112.5:
-			q, _, _ = src.RGBAt(x+1, y)
-			r, _, _ = src.RGBAt(x-1, y)
-		case a >= 112.5 && a < 157.5:
-			q, _, _ = src.RGBAt(x-1, y-1)
-			r, _, _ = src.RGBAt(x+1, y+1)
-		}
-		v, _, _ := src.RGBAt(x, y)
-		if (v >= q) && (v >= r) {
-			dst.Set(x, y, color.RGBA{v, v, v, alpha})
-		} else {
-			dst.Set(x, y, color.RGBA{0, 0, 0, alpha})
+	var sum [3]float64
+	for i, row := range kernel {
+		for j, weight := range row {
+			offset := img.PixOffset(min(max(x-half+j, 0), w-1), min(max(y-half+i, 0), h-1))
+			for c := range sum {
+				sum[c] += weight * float64(img.Pix[offset+c])
+			}
 		}
 	}
-	ximg = ximg.Apply(1, f, nil)
-	ximg = ximg.Normalize(0, 255)
-	ximg.isGray = true
 
-	return ximg
+	return sum
+}
+
+// gradientStep returns the offset to the neighbour lying along the gradient (gx, gy),
+// the opposite neighbour being at the opposite offset.
+func gradientStep(gx, gy float64) image.Point {
+	angle := math.Atan2(gy, gx) * 180.0 / math.Pi
+	if angle < 0 {
+		angle += 180.0
+	}
+
+	switch {
+	case angle < 22.5 || angle >= 157.5:
+		return image.Pt(1, 0)
+	case angle < 67.5:
+		return image.Pt(1, 1)
+	case angle < 112.5:
+		return image.Pt(0, 1)
+	default:
+		return image.Pt(-1, 1)
+	}
+}
+
+// suppressNonMaxima zeroes the magnitudes that are not a local maximum along their
+// gradient, as well as the one pixel border. It also returns the highest value kept.
+func suppressNonMaxima(magnitudes []float64, steps []image.Point, w, h int) ([]float64, float64) {
+	thinned := make([]float64, len(magnitudes))
+	peak := 0.0
+	for y := 1; y < h-1; y++ {
+		for x := 1; x < w-1; x++ {
+			i := x + w*y
+			next := steps[i].X + w*steps[i].Y
+			// Being strict on one side keeps a single pixel of a two pixel wide maximum.
+			if magnitudes[i] >= magnitudes[i-next] && magnitudes[i] > magnitudes[i+next] {
+				thinned[i] = magnitudes[i]
+				peak = max(peak, magnitudes[i])
+			}
+		}
+	}
+
+	return thinned, peak
 }

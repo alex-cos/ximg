@@ -241,7 +241,28 @@ func TestFFTCenterOdd(t *testing.T) {
 	}
 	res := ximg.FFTCenter(data)
 
-	assert.Equal(t, complex64(9), res[1][1], "center element")
+	assert.Equal(t, complex64(1), res[1][1], "DC to center")
+	assert.Equal(t, [][]complex64{
+		{9, 7, 8},
+		{3, 1, 2},
+		{6, 4, 5},
+	}, res)
+}
+
+func TestFFTCenterPutsDCInTheMiddle(t *testing.T) {
+	t.Parallel()
+
+	for size := 1; size <= 8; size++ {
+		data := make([][]complex64, size)
+		for x := range data {
+			data[x] = make([]complex64, size+1)
+		}
+		data[0][0] = 1
+
+		res := ximg.FFTCenter(data)
+
+		assert.Equal(t, complex64(1), res[size/2][(size+1)/2], "size %d×%d", size, size+1)
+	}
 }
 
 func TestFFTCenterTwice(t *testing.T) {

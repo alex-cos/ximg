@@ -76,8 +76,9 @@ func FFTCenter[C Complex](data [][]C) [][]C {
 		out[x] = make([]C, h)
 	}
 
-	cx := (w + 1) / 2
-	cy := (h + 1) / 2
+	// Shifting by half the size rounded down puts index 0 in the middle, odd sizes included.
+	cx := w / 2
+	cy := h / 2
 
 	for x := range w {
 		for y := range h {
